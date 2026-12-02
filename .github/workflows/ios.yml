@@ -17,7 +17,47 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      testflight:
+      ipa:
+    name: File .ipa non firmato (per /app)
+    needs: verifica
+    runs-on: macos-15-intel
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze (CocoaPods)
+        run: pod install --repo-update
+      - name: Compila per iPhone senza firma
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace Gestionale.xcworkspace -scheme Gestionale \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Gestionale.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" | tail -n 40
+      - name: Crea il file .ipa
+        run: |
+          cd "$RUNNER_TEMP"
+          rm -rf Payload && mkdir Payload
+          cp -R Gestionale.xcarchive/Products/Applications/*.app Payload/
+          zip -qry gestionale-mediamarketer.ipa Payload
+          ls -l gestionale-mediamarketer.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gestionale-mediamarketer-ipa
+          path: ${{ runner.temp }}/gestionale-mediamarketer.ipa
+      - name: Pubblica nella release «ios»
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios >/dev/null 2>&1 || gh release create ios --title "App iOS (non firmata)" --notes "File .ipa non firmato, da installare con Sideloadly e un Apple ID."
+          gh release upload ios "$RUNNER_TEMP/gestionale-mediamarketer.ipa" --clobber
+
+  testflight:
         description: "Firma e invia a TestFlight"
         type: boolean
         default: true
