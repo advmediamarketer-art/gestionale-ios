@@ -25,7 +25,7 @@ on:
 jobs:
   verifica:
     name: Compila (verifica, senza firma)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: src
@@ -46,7 +46,7 @@ jobs:
     name: Firma e invia a TestFlight
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
     needs: verifica
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: src
