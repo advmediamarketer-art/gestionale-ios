@@ -17,7 +17,32 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      ipa:
+      testflight:
+        description: "Firma e invia a TestFlight"
+        type: boolean
+        default: true
+
+jobs:
+  verifica:
+    name: Compila (verifica, senza firma)
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze (CocoaPods)
+        run: pod install --repo-update
+      - name: Compila per il simulatore
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace Gestionale.xcworkspace -scheme Gestionale \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
+
+  ipa:
     name: File .ipa non firmato (per /app)
     needs: verifica
     runs-on: macos-15-intel
@@ -56,31 +81,6 @@ on:
         run: |
           gh release view ios >/dev/null 2>&1 || gh release create ios --title "App iOS (non firmata)" --notes "File .ipa non firmato, da installare con Sideloadly e un Apple ID."
           gh release upload ios "$RUNNER_TEMP/gestionale-mediamarketer.ipa" --clobber
-
-  testflight:
-        description: "Firma e invia a TestFlight"
-        type: boolean
-        default: true
-
-jobs:
-  verifica:
-    name: Compila (verifica, senza firma)
-    runs-on: macos-15-intel
-    defaults:
-      run:
-        working-directory: src
-    steps:
-      - uses: actions/checkout@v4
-      - name: Dipendenze (CocoaPods)
-        run: pod install --repo-update
-      - name: Compila per il simulatore
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -workspace Gestionale.xcworkspace -scheme Gestionale \
-            -configuration Release -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO | tail -n 40
 
   testflight:
     name: Firma e invia a TestFlight
