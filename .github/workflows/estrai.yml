@@ -1,0 +1,29 @@
+# Una tantum: estrae lo ZIP caricato dal browser e mette i file nel repository.
+# (Le istruzioni di compilazione in .github/workflows/ios.yml sono già caricate a parte.)
+name: Estrai progetto dallo ZIP
+
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  estrai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Estrai e salva
+        run: |
+          set -e
+          ZIP=$(ls *.zip | head -n 1)
+          [ -n "$ZIP" ] || { echo "Nessuno ZIP"; exit 0; }
+          unzip -o "$ZIP" -x '.github/*' -d .
+          git rm -q "$ZIP"
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Progetto iOS estratto dallo ZIP"
+          git push

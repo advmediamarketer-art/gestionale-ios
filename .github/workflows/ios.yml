@@ -1,0 +1,97 @@
+# Compilazione dell'app iOS «Gestionale» su un Mac di GitHub (non serve un Mac in agenzia).
+#
+# - Ad ogni push: controllo che il progetto compili (simulatore, senza firma).
+# - Avvio manuale («Run workflow»), quando i segreti Apple sono impostati:
+#   firma con l'account Apple Developer e invio ad App Store Connect → TestFlight.
+#
+# Segreti da impostare in GitHub → Settings → Secrets and variables → Actions:
+#   APPLE_TEAM_ID        Team ID dell'account Apple Developer (10 caratteri)
+#   ASC_KEY_ID           Key ID della chiave API di App Store Connect
+#   ASC_ISSUER_ID        Issuer ID della chiave API
+#   ASC_KEY_P8_BASE64    contenuto del file AuthKey_XXXX.p8 codificato in base64
+
+name: App iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: "Firma e invia a TestFlight"
+        type: boolean
+        default: true
+
+jobs:
+  verifica:
+    name: Compila (verifica, senza firma)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze (CocoaPods)
+        run: pod install --repo-update
+      - name: Compila per il simulatore
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace Gestionale.xcworkspace -scheme Gestionale \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO | tail -n 40
+
+  testflight:
+    name: Firma e invia a TestFlight
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    needs: verifica
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: src
+    env:
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo segreti
+        run: |
+          for v in TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do
+            if [ -z "${!v}" ]; then echo "Manca il segreto $v: vedi l'intestazione di questo file."; exit 1; fi
+          done
+      - name: Chiave API App Store Connect
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          echo "${{ secrets.ASC_KEY_P8_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Dipendenze (CocoaPods)
+        run: pod install --repo-update
+      - name: Archivio firmato
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -workspace Gestionale.xcworkspace -scheme Gestionale \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Gestionale.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" | tail -n 60
+      - name: Invio ad App Store Connect (TestFlight)
+        run: |
+          set -o pipefail
+          sed "s/__TEAM_ID__/$TEAM_ID/" ../ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Gestionale.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -n 60
+      - name: Pulizia chiave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
